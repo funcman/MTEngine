@@ -1,0 +1,6 @@
+[submodule "3rd/Qt-Advanced-Docking-System"]
+	path = 3rd/Qt-Advanced-Docking-System
+	url = https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git
+[submodule "3rd/qtbase"]
+	path = 3rd/qtbase
+	url = https://github.com/qt/qtbase.git
