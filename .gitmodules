@@ -4,3 +4,6 @@
 [submodule "3rd/qtbase"]
 	path = 3rd/qtbase
 	url = https://github.com/qt/qtbase.git
+[submodule "3rd/mgfx"]
+	path = 3rd/mgfx
+	url = git@github.com:funcman/mgfx.git
