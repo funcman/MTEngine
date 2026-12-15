@@ -27,20 +27,24 @@ set_target_properties(mgfx PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
 )
 
-set(viewport_shader "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/viewport.shader")
 set(viewport_shader_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/viewport-shaders")
 get_directory_property(viewport_platform DIRECTORY 3rd/mgfx DEFINITION MGFX_MUSH_PLATFORM)
 get_directory_property(viewport_dxc_args DIRECTORY 3rd/mgfx DEFINITION MGFX_MUSH_DXC_ARG)
-add_custom_command(
-    OUTPUT "${viewport_shader_dir}/bin/viewport.shader.map"
-    COMMAND mgfx_mush_shaderc "${viewport_shader}" --platform "${viewport_platform}"
-            --out "${viewport_shader_dir}" ${viewport_dxc_args}
-    DEPENDS mgfx_mush_shaderc "${viewport_shader}"
-    VERBATIM
-)
-add_custom_target(mtengine_viewport_shader DEPENDS "${viewport_shader_dir}/bin/viewport.shader.map")
+foreach(shader IN ITEMS viewport gizmo)
+    set(shader_source "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/${shader}.shader")
+    set(shader_map "${viewport_shader_dir}/bin/${shader}.shader.map")
+    add_custom_command(
+        OUTPUT "${shader_map}"
+        COMMAND mgfx_mush_shaderc "${shader_source}" --platform "${viewport_platform}"
+                --out "${viewport_shader_dir}" ${viewport_dxc_args}
+        DEPENDS mgfx_mush_shaderc "${shader_source}"
+        VERBATIM
+    )
+    list(APPEND viewport_shader_maps "${shader_map}")
+endforeach()
+add_custom_target(mtengine_viewport_shader DEPENDS ${viewport_shader_maps})
 
-qt_add_executable(MTEngine src/main.cpp src/viewport.cpp)
+qt_add_executable(MTEngine src/main.cpp src/viewport.cpp src/viewport_widget.cpp)
 add_dependencies(MTEngine mtengine_viewport_shader)
 target_compile_features(MTEngine PRIVATE cxx_std_17)
 target_compile_options(MTEngine PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)

@@ -9,6 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <c_api/mgfx_c_api.h>
@@ -35,6 +36,112 @@ struct Vertex {
     float x, y, z, shade;
 };
 
+struct GizmoVertex {
+    float x, y, color, padding;
+};
+
+std::vector<GizmoVertex> gizmo_vertices(GizmoDrawData const& gizmo) {
+    constexpr int highlight_color = 3;
+    constexpr int outline_color   = 4;
+
+    std::vector<GizmoVertex> vertices;
+    auto triangle = [&](QPointF const& a, QPointF const& b, QPointF const& c, int color) {
+        for (auto const& point : {a, b, c}) {
+            vertices.push_back({static_cast<float>(2.0 * point.x() / gizmo.size.width() - 1.0),
+                                static_cast<float>(1.0 - 2.0 * point.y() / gizmo.size.height()),
+                                static_cast<float>(color), 0.0f});
+        }
+    };
+    auto quad = [&](QPointF const& a, QPointF const& b, QPointF const& c, QPointF const& d, int color) {
+        triangle(a, b, c, color);
+        triangle(a, c, d, color);
+    };
+    auto draw_handle = [&](GizmoHandle const& handle, double width, int color, double border) {
+        for (size_t i = 1; i < handle.points.size(); ++i) {
+            const auto start = handle.points[i - 1];
+            const auto end = handle.points[i];
+            const auto segment = end - start;
+            const auto length = std::hypot(segment.x(), segment.y());
+            if (length <= 0.001) {
+                continue;
+            }
+            const auto dir = segment / length;
+            const QPointF side(-dir.y() * width * 0.5, dir.x() * width * 0.5);
+            const auto cap = dir * (width * 0.25);
+            quad(start - cap + side, start - cap - side, end + cap - side, end + cap + side, color);
+        }
+        if (gizmo.mode == GizmoMode::Rotate) {
+            return;
+        }
+        const auto tip = handle.points.back();
+        if (gizmo.mode == GizmoMode::Move) {
+            const auto axis = tip - handle.points.front();
+            const auto direction = axis / std::hypot(axis.x(), axis.y());
+            const QPointF side(-direction.y(), direction.x());
+            const auto base = tip - direction * (12.0 + border);
+            triangle(tip + direction * border, base + side * (5.0 + border),
+                     base - side * (5.0 + border), color);
+        } else {
+            const auto half = 4.0 + border;
+            quad(tip + QPointF(-half, -half), tip + QPointF(half, -half),
+                 tip + QPointF(half, half), tip + QPointF(-half, half), color);
+        }
+    };
+
+    for (auto const& handle : gizmo.handles) {
+        if (handle.axis != gizmo.active_axis) {
+            draw_handle(handle, 4.5, outline_color, 1.0);
+            draw_handle(handle, 2.5, handle.axis, 0.0);
+        }
+    }
+    const auto active = std::find_if(gizmo.handles.begin(), gizmo.handles.end(), [&](GizmoHandle const& handle) {
+        return handle.axis == gizmo.active_axis;
+    });
+    if (active != gizmo.handles.end()) {
+        draw_handle(*active, 5.5, outline_color, 1.0);
+        draw_handle(*active, 3.5, highlight_color, 0.0);
+    }
+    return vertices;
+}
+
+using Buffer = Handle<MGFXBuffer, mgfxBufferDestroy>;
+using Context = Handle<MGFXContext, mgfxContextDestroy>;
+using Texture = Handle<MGFXTexture, mgfxTextureDestroy>;
+
+struct Pipeline {
+    Handle<MGFXRenderEffect, mgfxRenderEffectDestroy> effect;
+    Handle<MGFXGraphicsPipeline, mgfxGraphicsPipelineDestroy> pipeline;
+    uint32_t vertex_binding = 0;
+};
+
+Pipeline load_pipeline(MGFXContext* context, QByteArray const& shader_path,
+                       uint32_t* uniform_binding, uint32_t uniform_count) {
+    auto effect = make_handle<MGFXRenderEffect, mgfxRenderEffectCreate, mgfxRenderEffectDestroy>(
+        "Load viewport shader", context, shader_path.constData());
+    auto pipeline = make_handle<MGFXGraphicsPipeline, mgfxGraphicsPipelineCreateFromEffect,
+                                mgfxGraphicsPipelineDestroy>(
+        "Create viewport pipeline", context, effect.get(), MGFX_PIXELFORMAT_RGBA8_UNORM, MGFX_PIXELFORMAT_D32_FLOAT);
+    uint32_t vertex_binding = 0;
+    check(mgfxGraphicsPipelineGetBindings(pipeline.get(), uniform_binding, uniform_count, &vertex_binding, 1),
+          "Get viewport bindings");
+    return {std::move(effect), std::move(pipeline), vertex_binding};
+}
+
+Context create_context() {
+    auto context = make_handle<MGFXContext, mgfxContextCreate, mgfxContextDestroy>(
+        "mgfxContextCreate", "MTEngine", 1, 0);
+    check(mgfxContextSetOffscreen(context.get()), "mgfxContextSetOffscreen");
+    return context;
+}
+
+using Framebuffer = Handle<MGFXFramebuffer, mgfxFramebufferDestroy>;
+
+Framebuffer create_framebuffer(MGFXContext* context, MGFXRenderPass* pass, MGFXTexture* color, MGFXTexture* depth) {
+    const MGFXFramebufferAttachment attachments[] = {{color, 0, 0}, {depth, 0, 0}};
+    return make_handle<MGFXFramebuffer, mgfxFramebufferCreate, mgfxFramebufferDestroy>(
+        "Create viewport framebuffer", context, pass, attachments, 2, viewport_width, viewport_height, 1);
+}
+
 QMatrix4x4 model_matrix(Transform const& transform) {
     QMatrix4x4 model;
     model.translate(transform.position);
@@ -46,8 +153,7 @@ QMatrix4x4 model_matrix(Transform const& transform) {
 }
 
 std::vector<Vertex> scene_vertices(SceneTransforms const& transforms) {
-    QMatrix4x4 camera;
-    camera.lookAt({0.0f, 2.6f, 6.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+    const auto& camera = viewport_camera();
 
     std::vector<Vertex> vertices;
     const QVector3D light = QVector3D(-0.4f, 0.8f, 0.7f).normalized();
@@ -101,81 +207,100 @@ std::vector<Vertex> scene_vertices(SceneTransforms const& transforms) {
 
 }
 
-QImage render_viewport(SceneTransforms const& transforms) {
-    constexpr uint32_t width  = 1040;
-    constexpr uint32_t height = 660;
-    constexpr float vertical_fov = 30.0f;
-    constexpr float near_plane   = 0.1f;
-    constexpr float far_plane    = 100.0f;
-    QMatrix4x4 perspective;
-    perspective.perspective(vertical_fov, static_cast<float>(width) / height, near_plane, far_plane);
-    const float projection[] = {
-        perspective(0, 0), perspective(1, 1),
-        far_plane / (far_plane - near_plane), -far_plane * near_plane / (far_plane - near_plane)
-    };
-    const auto context = make_handle<MGFXContext, mgfxContextCreate, mgfxContextDestroy>(
-        "mgfxContextCreate", "MTEngine", 1, 0);
-    check(mgfxContextSetOffscreen(context.get()), "mgfxContextSetOffscreen");
+QMatrix4x4 const& viewport_camera() {
+    static const auto camera = [] {
+        QMatrix4x4 matrix;
+        matrix.lookAt({0.0f, 2.6f, 6.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+        return matrix;
+    }();
+    return camera;
+}
 
-    const auto graphics = make_handle<MGFXGraphics, mgfxContextGetGraphics, mgfxGraphicsDestroy>(
-        "mgfxContextGetGraphics", context.get());
-    const auto queue = make_handle<MGFXQueue, mgfxContextGetQueue, mgfxQueueDestroy>(
-        "mgfxContextGetQueue", context.get());
-    const auto command = make_handle<MGFXCommandBuffer, mgfxContextGetOffscreenCommandBuffer, mgfxCommandBufferDestroy>(
-        "mgfxContextGetOffscreenCommandBuffer", context.get());
-    const auto pass = make_handle<MGFXRenderPass, mgfxRenderPassGetOffscreen, mgfxRenderPassDestroy>(
-        "mgfxRenderPassGetOffscreen", context.get());
-    const auto color = make_handle<MGFXTexture, mgfxTextureCreate, mgfxTextureDestroy>(
+std::array<float, 4> const& viewport_projection() {
+    static const auto projection = [] {
+        QMatrix4x4 perspective;
+        perspective.perspective(30.0f, static_cast<float>(viewport_width) / viewport_height,
+                                viewport_near_plane, viewport_far_plane);
+        const float depth = viewport_far_plane / (viewport_far_plane - viewport_near_plane);
+        return std::array<float, 4>{perspective(0, 0), perspective(1, 1), depth, -depth * viewport_near_plane};
+    }();
+    return projection;
+}
+
+QImage render_viewport(SceneTransforms const& transforms, GizmoDrawData const& gizmo) {
+    const Context context = create_context();
+    const Handle<MGFXGraphics, mgfxGraphicsDestroy> graphics =
+        make_handle<MGFXGraphics, mgfxContextGetGraphics, mgfxGraphicsDestroy>(
+            "mgfxContextGetGraphics", context.get());
+    const Handle<MGFXQueue, mgfxQueueDestroy> queue =
+        make_handle<MGFXQueue, mgfxContextGetQueue, mgfxQueueDestroy>("mgfxContextGetQueue", context.get());
+    const Handle<MGFXRenderPass, mgfxRenderPassDestroy> pass =
+        make_handle<MGFXRenderPass, mgfxRenderPassGetOffscreen, mgfxRenderPassDestroy>(
+            "mgfxRenderPassGetOffscreen", context.get());
+    const Texture color = make_handle<MGFXTexture, mgfxTextureCreate, mgfxTextureDestroy>(
         "Create color texture", context.get(), graphics.get(),
-        MGFX_PIXELFORMAT_RGBA8_UNORM, width, height, 1, 1,
+        MGFX_PIXELFORMAT_RGBA8_UNORM, viewport_width, viewport_height, 1, 1,
         MGFX_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | MGFX_IMAGE_USAGE_TRANSFER_SRC_BIT,
         MGFX_TEXTURE_TYPE_2D, 1, nullptr);
-    const auto depth = make_handle<MGFXTexture, mgfxTextureCreate, mgfxTextureDestroy>(
+    const Texture depth = make_handle<MGFXTexture, mgfxTextureCreate, mgfxTextureDestroy>(
         "Create depth texture", context.get(), graphics.get(),
-        MGFX_PIXELFORMAT_D32_FLOAT, width, height, 1, 1, MGFX_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-        MGFX_TEXTURE_TYPE_2D, 1, nullptr);
-    const MGFXFramebufferAttachment attachments[] = {{color.get(), 0, 0}, {depth.get(), 0, 0}};
-    const auto framebuffer = make_handle<MGFXFramebuffer, mgfxFramebufferCreate, mgfxFramebufferDestroy>(
-        "mgfxFramebufferCreate", context.get(), pass.get(),
-        attachments, 2, width, height, 1);
+        MGFX_PIXELFORMAT_D32_FLOAT, viewport_width, viewport_height, 1, 1,
+        MGFX_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, MGFX_TEXTURE_TYPE_2D, 1, nullptr);
+    const Framebuffer framebuffer = create_framebuffer(context.get(), pass.get(), color.get(), depth.get());
 
-    const QByteArray effect_path = (QCoreApplication::applicationDirPath() +
-                                     QStringLiteral("/viewport-shaders/bin/viewport")).toUtf8();
-    const auto effect = make_handle<MGFXRenderEffect, mgfxRenderEffectCreate, mgfxRenderEffectDestroy>(
-        "Load viewport shader", context.get(), effect_path.constData());
-    const auto pipeline = make_handle<MGFXGraphicsPipeline, mgfxGraphicsPipelineCreateFromEffect, mgfxGraphicsPipelineDestroy>(
-        "Create viewport pipeline", context.get(), effect.get(),
-        MGFX_PIXELFORMAT_RGBA8_UNORM, MGFX_PIXELFORMAT_D32_FLOAT);
-    uint32_t camera_binding = 0, position_binding = 0;
-    check(mgfxGraphicsPipelineGetBindings(pipeline.get(), &camera_binding, 1, &position_binding, 1),
-          "Get viewport bindings");
-    const auto camera_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
-        "Create camera uniform", context.get(), projection, sizeof(projection), MGFX_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    const QByteArray shader_dir = (QCoreApplication::applicationDirPath() +
+                                   QStringLiteral("/viewport-shaders/bin/")).toUtf8();
+    uint32_t camera_binding = 0;
+    const Pipeline scene_pipeline = load_pipeline(context.get(), shader_dir + "viewport", &camera_binding, 1);
+    const Pipeline gizmo_pipeline = load_pipeline(context.get(), shader_dir + "gizmo", nullptr, 0);
+    const Buffer camera_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
+        "Create camera uniform", context.get(), viewport_projection().data(),
+        sizeof(float) * 4, MGFX_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     const auto vertices = scene_vertices(transforms);
-    const auto vertex_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
+    const auto scene_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
         "Create viewport vertices", context.get(), vertices.data(),
         static_cast<uint32_t>(vertices.size() * sizeof(Vertex)), MGFX_BUFFER_USAGE_VERTEX_BUFFER_BIT);
 
+    const auto overlay = gizmo_vertices(gizmo);
+    Buffer gizmo_buffer{nullptr, mgfxBufferDestroy};
+    if (!overlay.empty()) {
+        gizmo_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
+            "Create gizmo vertices", context.get(), overlay.data(),
+            static_cast<uint32_t>(overlay.size() * sizeof(GizmoVertex)), MGFX_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    }
+
+    QImage frame(viewport_width, viewport_height, QImage::Format_RGBA8888);
+    if (frame.isNull()) {
+        throw std::runtime_error("Could not allocate viewport image");
+    }
+
+    const auto command = make_handle<MGFXCommandBuffer, mgfxContextGetOffscreenCommandBuffer, mgfxCommandBufferDestroy>(
+        "mgfxContextGetOffscreenCommandBuffer", context.get());
     const float background[] = {0.10f, 0.12f, 0.15f, 1.0f};
     check(mgfxCommandBufferBegin(command.get()), "Begin viewport commands");
     check(mgfxBeginOffscreenRenderPass(context.get(), command.get(), graphics.get(), framebuffer.get(), background),
           "Begin viewport render pass");
-    check(mgfxBindGraphicsPipeline(command.get(), graphics.get(), pipeline.get()), "Bind viewport pipeline");
+    check(mgfxBindGraphicsPipeline(command.get(), graphics.get(), scene_pipeline.pipeline.get()),
+          "Bind viewport pipeline");
     check(mgfxBindUniformBuffer(command.get(), graphics.get(), camera_buffer.get(), camera_binding,
                                 MGFX_SHADER_STAGE_VERTEX_BIT), "Bind camera uniform");
-    check(mgfxBindVertexBuffer(command.get(), graphics.get(), vertex_buffer.get(), position_binding, sizeof(Vertex)),
+    check(mgfxBindVertexBuffer(command.get(), graphics.get(), scene_buffer.get(),
+                               scene_pipeline.vertex_binding, sizeof(Vertex)),
           "Bind viewport vertices");
     check(mgfxDraw(command.get(), graphics.get(), static_cast<uint32_t>(vertices.size()), 1, 0, 0),
           "Draw default scene");
+    if (!overlay.empty()) {
+        check(mgfxBindGraphicsPipeline(command.get(), graphics.get(), gizmo_pipeline.pipeline.get()),
+              "Bind gizmo pipeline");
+        check(mgfxBindVertexBuffer(command.get(), graphics.get(), gizmo_buffer.get(),
+                                   gizmo_pipeline.vertex_binding, sizeof(GizmoVertex)), "Bind gizmo vertices");
+        check(mgfxDraw(command.get(), graphics.get(), static_cast<uint32_t>(overlay.size()), 1, 0, 0),
+              "Draw gizmo");
+    }
     check(mgfxEndOffscreenRenderPass(context.get(), command.get(), graphics.get()), "End viewport render pass");
     check(mgfxCommandBufferEnd(command.get()), "End viewport commands");
     check(mgfxContextSubmit(context.get(), command.get()), "Submit viewport commands");
     check(mgfxQueueWaitIdle(queue.get()), "Wait for viewport frame");
-
-    QImage frame(width, height, QImage::Format_RGBA8888);
-    if (frame.isNull()) {
-        throw std::runtime_error("Could not allocate viewport image");
-    }
     check(mgfxTextureDownload(color.get(), frame.bits(), static_cast<uint32_t>(frame.sizeInBytes())),
           "Read viewport pixels");
     return frame;

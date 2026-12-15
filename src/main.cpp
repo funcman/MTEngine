@@ -1,5 +1,6 @@
-#include "viewport.h"
+#include "viewport_widget.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
@@ -7,42 +8,15 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
-#include <QMessageBox>
-#include <QPainter>
 #include <QPlainTextEdit>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QTreeWidget>
 
 #include <exception>
-#include <utility>
 
 #include <DockManager.h>
 #include <DockWidget.h>
-
-class Viewport : public QWidget {
-public:
-    void set_frame(QImage image) {
-        frame = std::move(image);
-        update();
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter painter(this);
-        painter.fillRect(rect(), QColor(26, 31, 38));
-        if (!frame.isNull()) {
-            const QSize size = frame.size().scaled(this->size(), Qt::KeepAspectRatio);
-            QRect destination(QPoint(), size);
-            destination.moveCenter(rect().center());
-            painter.setRenderHint(QPainter::SmoothPixmapTransform);
-            painter.drawImage(destination, frame);
-        }
-    }
-
-private:
-    QImage frame;
-};
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
@@ -54,17 +28,27 @@ int main(int argc, char* argv[]) {
 
     QMainWindow window;
     window.setWindowTitle(QStringLiteral("MTEngine"));
-    auto* help_menu = window.menuBar()->addMenu(QStringLiteral("帮助"));
-    help_menu->addAction(QStringLiteral("关于"), &window, [&window] {
-        QMessageBox::about(&window, QStringLiteral("关于 MTEngine"),
-                           QStringLiteral("MTEngine 是基于 Qt Widgets 和 mgfx 的 3D 场景编辑器。"));
-    });
     const QSize initial_size(1200, 760);
     window.resize(initial_size);
 
     auto* manager = new ads::CDockManager(&window);
     window.setCentralWidget(manager);
     auto* viewport = new Viewport;
+    auto* menu_bar = window.menuBar();
+    menu_bar->addMenu(QStringLiteral("文件"));
+    auto* edit_menu = menu_bar->addMenu(QStringLiteral("编辑"));
+    menu_bar->addMenu(QStringLiteral("视图"));
+    menu_bar->addMenu(QStringLiteral("帮助"));
+    auto* gizmo_actions = new QActionGroup(edit_menu);
+    auto add_gizmo_action = [&](QString const& label, GizmoMode mode) {
+        auto* action = edit_menu->addAction(label, viewport, [viewport, mode] { viewport->set_mode(mode); });
+        action->setCheckable(true);
+        gizmo_actions->addAction(action);
+        action->setChecked(mode == GizmoMode::Move);
+    };
+    add_gizmo_action(QStringLiteral("移动"), GizmoMode::Move);
+    add_gizmo_action(QStringLiteral("旋转"), GizmoMode::Rotate);
+    add_gizmo_action(QStringLiteral("缩放"), GizmoMode::Scale);
     auto* viewport_dock = new ads::CDockWidget(manager, QStringLiteral("3D 视口"));
     viewport_dock->setWidget(viewport);
     auto* viewport_area = manager->setCentralWidget(viewport_dock);
@@ -97,9 +81,15 @@ int main(int argc, char* argv[]) {
 
     auto* render_timer = new QTimer(&window);
     render_timer->setSingleShot(true);
+    auto request_render = [&] {
+        if (!render_timer->isActive()) {
+            render_timer->start(16);
+        }
+    };
+    viewport->gizmo_changed = request_render;
     QObject::connect(render_timer, &QTimer::timeout, &window, [&] {
         try {
-            viewport->set_frame(render_viewport(transforms));
+            viewport->set_frame(render_viewport(transforms, viewport->gizmo_draw_data()));
         } catch (std::exception const& error) {
             log->appendPlainText(QStringLiteral("mgfx 渲染失败：%1").arg(QString::fromUtf8(error.what())));
             qWarning("%s", error.what());
@@ -121,7 +111,7 @@ int main(int argc, char* argv[]) {
             QObject::connect(editor, &QDoubleSpinBox::valueChanged, &window, [&, group, axis](double value) {
                 if (selected_node >= 0) {
                     (transforms[selected_node].*fields[group])[axis] = static_cast<float>(value);
-                    render_timer->start(50);
+                    viewport->refresh_transform();
                 }
             });
         }
@@ -132,10 +122,8 @@ int main(int argc, char* argv[]) {
     properties_dock->setWidget(properties);
     auto* properties_area = manager->addDockWidget(ads::RightDockWidgetArea, properties_dock);
 
-    QObject::connect(tree, &QTreeWidget::currentItemChanged, &window, [&](QTreeWidgetItem* current) {
-        selected_node = current ? current->data(0, Qt::UserRole).toInt() : -1;
-        properties->setEnabled(selected_node >= 0);
-        if (!current) {
+    auto refresh_properties = [&] {
+        if (selected_node < 0) {
             return;
         }
         for (int group = 0; group < 3; ++group) {
@@ -144,7 +132,19 @@ int main(int argc, char* argv[]) {
                 editors[group][axis]->setValue((transforms[selected_node].*fields[group])[axis]);
             }
         }
+    };
+    QObject::connect(tree, &QTreeWidget::itemSelectionChanged, &window, [&] {
+        const auto selected = tree->selectedItems();
+        selected_node = selected.isEmpty() ? -1 : selected.front()->data(0, Qt::UserRole).toInt();
+        properties->setEnabled(selected_node >= 0);
+        viewport->set_selection(selected_node >= 0 ? &transforms[selected_node] : nullptr);
+        refresh_properties();
     });
+    viewport->transform_changed = [&](Transform const& transform) {
+        transforms[selected_node] = transform;
+        refresh_properties();
+        request_render();
+    };
     tree->setCurrentItem(cube);
 
     window.show();
