@@ -127,6 +127,24 @@ Pipeline load_pipeline(MGFXContext* context, QByteArray const& shader_path,
     return {std::move(effect), std::move(pipeline), vertex_binding};
 }
 
+struct VertexBuffer {
+    Buffer buffer{nullptr, mgfxBufferDestroy};
+    uint32_t capacity = 0;
+
+    template<class T>
+    void upload(MGFXContext* context, std::vector<T> const& vertices) {
+        const auto size = static_cast<uint32_t>(vertices.size() * sizeof(T));
+        if (size > capacity) {
+            const uint32_t new_capacity = std::max(size, capacity * 2);
+            buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
+                "Allocate viewport vertex buffer", context, nullptr, new_capacity,
+                MGFX_BUFFER_USAGE_VERTEX_BUFFER_BIT | MGFX_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            capacity = new_capacity;
+        }
+        check(mgfxBufferUpload(buffer.get(), vertices.data(), size, 0), "Upload viewport vertices");
+    }
+};
+
 Context create_context() {
     auto context = make_handle<MGFXContext, mgfxContextCreate, mgfxContextDestroy>(
         "mgfxContextCreate", "MTEngine", 1, 0);
@@ -227,7 +245,7 @@ std::array<float, 4> const& viewport_projection() {
     return projection;
 }
 
-QImage render_viewport(SceneTransforms const& transforms, GizmoDrawData const& gizmo) {
+struct ViewportRenderer::Resources {
     const Context context = create_context();
     const Handle<MGFXGraphics, mgfxGraphicsDestroy> graphics =
         make_handle<MGFXGraphics, mgfxContextGetGraphics, mgfxGraphicsDestroy>(
@@ -256,17 +274,34 @@ QImage render_viewport(SceneTransforms const& transforms, GizmoDrawData const& g
     const Buffer camera_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
         "Create camera uniform", context.get(), viewport_projection().data(),
         sizeof(float) * 4, MGFX_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    const auto vertices = scene_vertices(transforms);
-    const auto scene_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
-        "Create viewport vertices", context.get(), vertices.data(),
-        static_cast<uint32_t>(vertices.size() * sizeof(Vertex)), MGFX_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    VertexBuffer scene_buffer;
+    VertexBuffer gizmo_buffer;
 
+    QImage render(SceneTransforms const& transforms, GizmoDrawData const& gizmo);
+};
+
+ViewportRenderer::ViewportRenderer() = default;
+ViewportRenderer::~ViewportRenderer() = default;
+
+QImage ViewportRenderer::render(SceneTransforms const& transforms, GizmoDrawData const& gizmo) {
+    if (!resources) {
+        resources = std::make_unique<Resources>();
+    }
+    try {
+        return resources->render(transforms, gizmo);
+    } catch (...) {
+        mgfxQueueWaitIdle(resources->queue.get());
+        resources.reset();
+        throw;
+    }
+}
+
+QImage ViewportRenderer::Resources::render(SceneTransforms const& transforms, GizmoDrawData const& gizmo) {
+    const auto vertices = scene_vertices(transforms);
+    scene_buffer.upload(context.get(), vertices);
     const auto overlay = gizmo_vertices(gizmo);
-    Buffer gizmo_buffer{nullptr, mgfxBufferDestroy};
     if (!overlay.empty()) {
-        gizmo_buffer = make_handle<MGFXBuffer, mgfxBufferCreate, mgfxBufferDestroy>(
-            "Create gizmo vertices", context.get(), overlay.data(),
-            static_cast<uint32_t>(overlay.size() * sizeof(GizmoVertex)), MGFX_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        gizmo_buffer.upload(context.get(), overlay);
     }
 
     QImage frame(viewport_width, viewport_height, QImage::Format_RGBA8888);
@@ -284,7 +319,7 @@ QImage render_viewport(SceneTransforms const& transforms, GizmoDrawData const& g
           "Bind viewport pipeline");
     check(mgfxBindUniformBuffer(command.get(), graphics.get(), camera_buffer.get(), camera_binding,
                                 MGFX_SHADER_STAGE_VERTEX_BIT), "Bind camera uniform");
-    check(mgfxBindVertexBuffer(command.get(), graphics.get(), scene_buffer.get(),
+    check(mgfxBindVertexBuffer(command.get(), graphics.get(), scene_buffer.buffer.get(),
                                scene_pipeline.vertex_binding, sizeof(Vertex)),
           "Bind viewport vertices");
     check(mgfxDraw(command.get(), graphics.get(), static_cast<uint32_t>(vertices.size()), 1, 0, 0),
@@ -292,7 +327,7 @@ QImage render_viewport(SceneTransforms const& transforms, GizmoDrawData const& g
     if (!overlay.empty()) {
         check(mgfxBindGraphicsPipeline(command.get(), graphics.get(), gizmo_pipeline.pipeline.get()),
               "Bind gizmo pipeline");
-        check(mgfxBindVertexBuffer(command.get(), graphics.get(), gizmo_buffer.get(),
+        check(mgfxBindVertexBuffer(command.get(), graphics.get(), gizmo_buffer.buffer.get(),
                                    gizmo_pipeline.vertex_binding, sizeof(GizmoVertex)), "Bind gizmo vertices");
         check(mgfxDraw(command.get(), graphics.get(), static_cast<uint32_t>(overlay.size()), 1, 0, 0),
               "Draw gizmo");
@@ -300,7 +335,7 @@ QImage render_viewport(SceneTransforms const& transforms, GizmoDrawData const& g
     check(mgfxEndOffscreenRenderPass(context.get(), command.get(), graphics.get()), "End viewport render pass");
     check(mgfxCommandBufferEnd(command.get()), "End viewport commands");
     check(mgfxContextSubmit(context.get(), command.get()), "Submit viewport commands");
-    check(mgfxQueueWaitIdle(queue.get()), "Wait for viewport frame");
+    // The readback waits for the copy queued after rendering.
     check(mgfxTextureDownload(color.get(), frame.bits(), static_cast<uint32_t>(frame.sizeInBytes())),
           "Read viewport pixels");
     return frame;

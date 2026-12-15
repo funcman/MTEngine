@@ -6,6 +6,7 @@
 #include <QVector3D>
 
 #include <array>
+#include <memory>
 #include <vector>
 
 struct Transform {
@@ -37,4 +38,14 @@ inline constexpr float viewport_far_plane  = 100.0f;
 
 QMatrix4x4 const& viewport_camera();
 std::array<float, 4> const& viewport_projection();
-QImage render_viewport(SceneTransforms const& transforms, GizmoDrawData const& gizmo);
+class ViewportRenderer {
+public:
+    ViewportRenderer();
+    ~ViewportRenderer();
+
+    QImage render(SceneTransforms const& transforms, GizmoDrawData const& gizmo);
+
+private:
+    struct Resources;
+    std::unique_ptr<Resources> resources;
+};

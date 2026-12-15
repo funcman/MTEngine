@@ -81,15 +81,16 @@ int main(int argc, char* argv[]) {
 
     auto* render_timer = new QTimer(&window);
     render_timer->setSingleShot(true);
+    ViewportRenderer renderer;
     auto request_render = [&] {
         if (!render_timer->isActive()) {
-            render_timer->start(16);
+            render_timer->start(0);
         }
     };
     viewport->gizmo_changed = request_render;
     QObject::connect(render_timer, &QTimer::timeout, &window, [&] {
         try {
-            viewport->set_frame(render_viewport(transforms, viewport->gizmo_draw_data()));
+            viewport->set_frame(renderer.render(transforms, viewport->gizmo_draw_data()));
         } catch (std::exception const& error) {
             log->appendPlainText(QStringLiteral("mgfx 渲染失败：%1").arg(QString::fromUtf8(error.what())));
             qWarning("%s", error.what());
