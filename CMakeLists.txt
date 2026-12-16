@@ -3,9 +3,9 @@ project(MTEngine LANGUAGES CXX)
 
 find_package(Qt6 6.8.5 EXACT REQUIRED COMPONENTS Widgets)
 
-foreach(dependency IN ITEMS Qt-Advanced-Docking-System mgfx)
+foreach(dependency IN ITEMS Qt-Advanced-Docking-System mgfx JoltPhysics/Build)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3rd/${dependency}/CMakeLists.txt")
-        message(FATAL_ERROR "Initialize 3rd/${dependency} with git submodule update --init --recursive.")
+        message(FATAL_ERROR "Missing 3rd/${dependency}/CMakeLists.txt. Run git submodule update --init --recursive.")
     endif()
 endforeach()
 
@@ -27,6 +27,16 @@ set_target_properties(mgfx PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
 )
 
+function(addJoltPhysics)
+    set(JPH_BUILD_SHARED_LIBS OFF)
+    set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
+    set(JPH_USE_DX12 OFF)
+    set(JPH_USE_VK OFF)
+    set(JPH_USE_MTL OFF)
+    add_subdirectory(3rd/JoltPhysics/Build EXCLUDE_FROM_ALL)
+endfunction()
+addJoltPhysics()
+
 set(viewport_shader_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/viewport-shaders")
 get_directory_property(viewport_platform DIRECTORY 3rd/mgfx DEFINITION MGFX_MUSH_PLATFORM)
 get_directory_property(viewport_dxc_args DIRECTORY 3rd/mgfx DEFINITION MGFX_MUSH_DXC_ARG)
@@ -45,7 +55,7 @@ endforeach()
 add_custom_target(mtengine_viewport_shader DEPENDS ${viewport_shader_maps})
 
 qt_add_executable(MTEngine src/main.cpp src/viewport.cpp src/viewport_widget.cpp)
-add_dependencies(MTEngine mtengine_viewport_shader)
+add_dependencies(MTEngine mtengine_viewport_shader Jolt)
 target_compile_features(MTEngine PRIVATE cxx_std_17)
 target_compile_options(MTEngine PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(MTEngine PRIVATE Qt6::Widgets ads::qtadvanceddocking mgfx)

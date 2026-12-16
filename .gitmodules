@@ -7,3 +7,6 @@
 [submodule "3rd/mgfx"]
 	path = 3rd/mgfx
 	url = git@github.com:funcman/mgfx.git
+[submodule "3rd/JoltPhysics"]
+	path = 3rd/JoltPhysics
+	url = https://github.com/jrouwe/JoltPhysics.git
