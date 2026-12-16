@@ -9,6 +9,7 @@
 - Qt Base **v6.8.5-lts-lgpl**，已固定为 `3rd/qtbase` 子模块。
 - Qt Advanced Docking System **v5.1.1**，已固定为 `3rd/Qt-Advanced-Docking-System` 子模块。
 - Jolt Physics **v5.7.0**，已固定为 `3rd/JoltPhysics` 子模块，随 MTEngine 构建为静态库。
+- ZeroMQ（libzmq）**v4.3.5**，已固定为 `3rd/libzmq` 子模块，默认完整构建会生成静态库。编辑器和 Player 尚未接入通信。
 - mgfx 作为 `3rd/mgfx` 子模块由 MTEngine 链接。首次拉取需要能通过 GitHub SSH 访问 `funcman/mgfx`。Windows 构建还需要安装 Vulkan SDK 并设置 `VULKAN_SDK`，供 mgfx 链接 SPIRV-Cross。
 - 视口着色器在构建时需要支持 SPIR-V 的 DXC。Windows 默认使用 Vulkan SDK 内的 DXC，也可通过环境变量 `MGFX_DXC_PATH` 指定。
 
@@ -44,7 +45,7 @@ bash scripts/build.sh /path/to/qt-6.8.5
 
 ### 仅构建 Player
 
-Player 仅依赖 C++ 工具链，可单独配置和构建。
+Player 仅依赖 C++ 工具链，可单独配置和构建。`MTENGINE_BUILD_ZMQ` 默认为 `MTENGINE_BUILD_EDITOR` 首次配置时的值，可单独指定。
 
 ```sh
 cmake -S . -B build/player -G Ninja -DMTENGINE_BUILD_EDITOR=OFF

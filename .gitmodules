@@ -10,3 +10,6 @@
 [submodule "3rd/JoltPhysics"]
 	path = 3rd/JoltPhysics
 	url = https://github.com/jrouwe/JoltPhysics.git
+[submodule "3rd/libzmq"]
+	path = 3rd/libzmq
+	url = https://github.com/zeromq/libzmq.git
