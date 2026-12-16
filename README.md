@@ -2,7 +2,7 @@
 
 独立的 C++17 / CMake 工程，使用 Ninja 构建。主窗口包含场景树、mgfx 3D 视口、日志和属性停靠栏。默认场景包含立方体和圆球。在场景树中选中节点后，可在属性栏编辑其位置、旋转和缩放。
 
-应用入口位于 `src/`，第三方子模块位于 `3rd/`，构建产物写入 `bin/` 和 `lib/`。
+编辑器及其源码位于 `src/editor/`，构建目标为 `MTEngine`。Player 位于 `src/player/`，构建目标为 `MTEnginePlayer`，当前启动后立即正常退出。第三方子模块位于 `3rd/`，构建产物写入 `bin/` 和 `lib/`。
 
 ## 依赖
 
@@ -16,7 +16,7 @@
 
 ### 默认构建
 
-在 MTEngine 根目录运行构建脚本，无需传入 Qt 路径。脚本会初始化 Git 子模块，将 `3rd/qtbase` 的源码编译到 `build/qtbase`，安装到 `build/qt`，再用该 Qt 安装构建 MTEngine。
+在 MTEngine 根目录运行构建脚本，无需传入 Qt 路径。脚本会初始化 Git 子模块，将 `3rd/qtbase` 的源码编译到 `build/qtbase`，安装到 `build/qt`，随后构建编辑器和 Player。
 
 Windows（MSVC 开发者 PowerShell）
 
@@ -40,4 +40,13 @@ bash scripts/build.sh
 
 ```sh
 bash scripts/build.sh /path/to/qt-6.8.5
+```
+
+### 仅构建 Player
+
+Player 仅依赖 C++ 工具链，可单独配置和构建。
+
+```sh
+cmake -S . -B build/player -G Ninja -DMTENGINE_BUILD_EDITOR=OFF
+cmake --build build/player
 ```

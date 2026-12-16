@@ -1,0 +1,2 @@
+add_executable(MTEnginePlayer main.cpp)
+target_compile_features(MTEnginePlayer PRIVATE cxx_std_17)
