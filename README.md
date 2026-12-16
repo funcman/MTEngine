@@ -25,11 +25,19 @@ Windows（MSVC 开发者 PowerShell）
 .\scripts\build.ps1
 ```
 
+`.\scripts\build.ps1 -Clean` 删除项目根目录的 `build/`、`bin/` 和 `lib/`，随后重新构建。默认编译的 Qt Base 也会重新配置和编译。
+
+`.\scripts\build.ps1 -AllClean` 还会清理子模块工作目录，再递归初始化并检出锁定版本，然后重新构建。子模块存在未提交改动、未跟踪文件或检出版本不一致时，脚本会停止清理。Git 会保留子模块的本地对象库。
+
 Linux 和 macOS（Bash）
 
 ```sh
 bash scripts/build.sh
+bash scripts/build.sh --clean
+bash scripts/build.sh --all-clean
 ```
+
+Bash 的两个清理模式与 PowerShell 一致，也接受 `-Clean` 和 `-AllClean`。指定外部 Qt 安装时，仍可按原方式传入路径。
 
 ### 复用已有的 Qt 安装（可选）
 
