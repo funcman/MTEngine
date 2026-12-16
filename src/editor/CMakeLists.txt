@@ -11,11 +11,17 @@ endforeach()
 set(BUILD_EXAMPLES OFF)
 set(BUILD_STATIC ON)
 add_subdirectory("${thirdPartyDir}/Qt-Advanced-Docking-System" "${thirdPartyBuildDir}/Qt-Advanced-Docking-System" EXCLUDE_FROM_ALL)
-if(WIN32 AND NOT MGFX_DXC_PATH AND NOT DEFINED ENV{MGFX_DXC_PATH} AND NOT DEFINED ENV{DXC_PATH}
-   AND EXISTS "$ENV{VULKAN_SDK}/Bin/dxc.exe")
-    set(MGFX_DXC_PATH "$ENV{VULKAN_SDK}/Bin/dxc.exe")
-endif()
-add_subdirectory("${thirdPartyDir}/mgfx" "${thirdPartyBuildDir}/mgfx" EXCLUDE_FROM_ALL)
+
+include("${PROJECT_SOURCE_DIR}/cmake/FindEditorDxc.cmake")
+
+function(addMgfx)
+    # mgfx 首次创建缓存项时，保留上层选定的 DXC 路径。
+    set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+    findEditorDxc(MGFX_DXC_PATH)
+    add_subdirectory("${thirdPartyDir}/mgfx" "${thirdPartyBuildDir}/mgfx" EXCLUDE_FROM_ALL)
+endfunction()
+addMgfx()
+
 set_target_properties(mgfx PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"
