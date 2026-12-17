@@ -7,6 +7,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/lib")
 
 option(MTENGINE_BUILD_EDITOR "Build the MTEngine editor" ON)
 option(MTENGINE_BUILD_ZMQ "Build the bundled ZeroMQ static library" "${MTENGINE_BUILD_EDITOR}")
+option(MTENGINE_BUILD_CAPNP "Build the bundled Cap'n Proto static libraries" "${MTENGINE_BUILD_EDITOR}")
 
 if(MTENGINE_BUILD_ZMQ)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3rd/libzmq/CMakeLists.txt")
@@ -27,6 +28,22 @@ if(MTENGINE_BUILD_ZMQ)
         add_subdirectory(3rd/libzmq)
     endfunction()
     addZeroMQ()
+endif()
+
+if(MTENGINE_BUILD_CAPNP)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3rd/capnproto/CMakeLists.txt")
+        message(FATAL_ERROR "Missing 3rd/capnproto/CMakeLists.txt. Run git submodule update --init --recursive.")
+    endif()
+
+    function(addCapnProto)
+        # Static libs with minimal dependencies; tests stay off in nested builds anyway.
+        set(BUILD_SHARED_LIBS    OFF)
+        set(BUILD_TESTING        OFF)
+        set(WITH_OPENSSL         OFF)
+        set(WITH_ZLIB            OFF)
+        add_subdirectory(3rd/capnproto)
+    endfunction()
+    addCapnProto()
 endif()
 
 if(MTENGINE_BUILD_EDITOR)

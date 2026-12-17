@@ -13,3 +13,6 @@
 [submodule "3rd/libzmq"]
 	path = 3rd/libzmq
 	url = https://github.com/zeromq/libzmq.git
+[submodule "capnproto"]
+	path = 3rd/capnproto
+	url = https://github.com/capnproto/capnproto.git
