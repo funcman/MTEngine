@@ -16,3 +16,6 @@
 [submodule "capnproto"]
 	path = 3rd/capnproto
 	url = https://github.com/capnproto/capnproto.git
+[submodule "sproto"]
+	path = 3rd/sproto
+	url = https://github.com/cloudwu/sproto.git

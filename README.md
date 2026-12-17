@@ -11,6 +11,7 @@
 - Jolt Physics **v5.7.0**，已固定为 `3rd/JoltPhysics` 子模块，随 MTEngine 构建为静态库。
 - ZeroMQ（libzmq）**v4.3.5**，已固定为 `3rd/libzmq` 子模块，默认完整构建会生成静态库。编辑器和 Player 尚未接入通信。
 - Cap'n Proto **v1.6.1**，已固定为 `3rd/capnproto` 子模块，随 MTEngine 构建为静态库（关闭 OpenSSL、zlib 与测试），编辑器和 Player 尚未使用。
+- sproto（cloudwu/sproto），已固定为 `3rd/sproto` 子模块。上游无发布版本与 CMake 脚本，跟随 master 最新提交（`e93fd5a0`），由 `cmake/sproto/CMakeLists.txt` 包装为静态库。schema 文本编译为二进制用自研工具 `mt_sprotoc`（`src/tools/sprotoc/`，用法 `mt_sprotoc <input.sproto> [-o <output.spb>]`，上游解析器是 Lua，不引入），编辑器和 Player 尚未使用。
 - mgfx 作为 `3rd/mgfx` 子模块由 MTEngine 链接。首次拉取需要能通过 GitHub SSH 访问 `funcman/mgfx`。Windows 构建还需要安装 Vulkan SDK 并设置 `VULKAN_SDK`，供 mgfx 链接 SPIRV-Cross。
 - 视口着色器在构建时需要支持 SPIR-V 的 DXC。可用 CMake 参数 `MGFX_DXC_PATH` 或环境变量 `MGFX_DXC_PATH`、`DXC_PATH` 指定。未指定时，依次检查 Vulkan SDK、`PATH`、macOS 上的 Homebrew 和 CMake 默认搜索路径，并选择第一个通过 SPIR-V 试编的版本。
 
@@ -54,7 +55,7 @@ bash scripts/build.sh /path/to/qt-6.8.5
 
 ### 仅构建 Player
 
-Player 仅依赖 C++ 工具链，可单独配置和构建。`MTENGINE_BUILD_ZMQ` 与 `MTENGINE_BUILD_CAPNP` 默认为 `MTENGINE_BUILD_EDITOR` 首次配置时的值，可单独指定。
+Player 仅依赖 C++ 工具链，可单独配置和构建。`MTENGINE_BUILD_ZMQ`、`MTENGINE_BUILD_CAPNP` 与 `MTENGINE_BUILD_SPROTO` 默认为 `MTENGINE_BUILD_EDITOR` 首次配置时的值，可单独指定。
 
 ```sh
 cmake -S . -B build/player -G Ninja -DMTENGINE_BUILD_EDITOR=OFF

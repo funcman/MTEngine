@@ -8,6 +8,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/lib")
 option(MTENGINE_BUILD_EDITOR "Build the MTEngine editor" ON)
 option(MTENGINE_BUILD_ZMQ "Build the bundled ZeroMQ static library" "${MTENGINE_BUILD_EDITOR}")
 option(MTENGINE_BUILD_CAPNP "Build the bundled Cap'n Proto static libraries" "${MTENGINE_BUILD_EDITOR}")
+option(MTENGINE_BUILD_SPROTO "Build the bundled sproto static library" "${MTENGINE_BUILD_EDITOR}")
 
 if(MTENGINE_BUILD_ZMQ)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3rd/libzmq/CMakeLists.txt")
@@ -44,6 +45,15 @@ if(MTENGINE_BUILD_CAPNP)
         add_subdirectory(3rd/capnproto)
     endfunction()
     addCapnProto()
+endif()
+
+if(MTENGINE_BUILD_SPROTO)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3rd/sproto/sproto.c")
+        message(FATAL_ERROR "Missing 3rd/sproto/sproto.c. Run git submodule update --init --recursive.")
+    endif()
+
+    add_subdirectory(cmake/sproto)
+    add_subdirectory(src/tools/sprotoc)
 endif()
 
 if(MTENGINE_BUILD_EDITOR)
